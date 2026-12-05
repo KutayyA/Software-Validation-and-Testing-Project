@@ -6,7 +6,8 @@ const { getSubmissionByGroupId,
         getSubmissionById,
         getSubmissions,
         createSubmission,
-        editSubmission
+        editSubmission,
+        updateSubmissionStatus
 } = require("../controllers/submissionController");
 
 const upload = require("../middleware/uploadMiddleware");
@@ -32,11 +33,10 @@ router.post("/:id/feedback", createFeedback);
 
 //PUT
 router.put("/:id/feedback", editFeedback);
+router.put("/:id/update", updateSubmissionStatus);
 
 //DELETE
 router.delete("/:id/feedback", deleteFeedback);
-
-
 
 
 module.exports = router;

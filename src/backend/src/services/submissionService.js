@@ -40,12 +40,16 @@ const editASubmission = async(new_submission_data, submission_id) => {
     return result.rows[0];
 }
 //submissions can't be deleted as to the requirements that we need to store old submissions
-
+const updateASubmissionStatus = async(submission_id, submission_data) => {
+    const result = await pool.query("UPDATE submission SET submission_status = $1 WHERE submission_id = $2", [submission_data.status, submission_id]);
+    return result.rows[0];
+}
 module.exports = {
     getASubmissionsByGroup,
     getASubmissionsByTaskId,
     getASubmissionById,
     getAllSubmissions,
     createASubmission,
-    editASubmission
+    editASubmission,
+    updateASubmissionStatus
 }

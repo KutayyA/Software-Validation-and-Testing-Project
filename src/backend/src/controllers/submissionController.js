@@ -5,7 +5,8 @@ const { getASubmissionsByGroup,
         getASubmissionById,
         getAllSubmissions,
         createASubmission,
-        editASubmission
+        editASubmission,
+        updateASubmissionStatus
 } = require("../services/submissionService");
 
 const getSubmissions = async (req, res) => {
@@ -40,11 +41,17 @@ const editSubmission = async (req, res) => {
     res.json(submission);
 }
 
+const updateSubmissionStatus = async (req, res) => {
+    const submission = await updateASubmissionStatus(req.params.submission_id, req.body.status);
+    res.json(submission);
+}
+
 module.exports = {
     getSubmissions,
     getSubmissionByGroupId,
     getSubmissionById,
     getSubmissionByTaskAndGroupId,
     createSubmission,
-    editSubmission
+    editSubmission,
+    updateSubmissionStatus
 }

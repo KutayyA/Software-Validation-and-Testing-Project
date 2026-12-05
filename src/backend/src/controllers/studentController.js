@@ -5,7 +5,7 @@ const { getAStudentById } = require("../services/studentService");
 const { getAStudentByName } = require("../services/studentService");
 const { createAStudent } = require("../services/studentService");
 const { editAStudent } = require("../services/studentService");
-const { deleteAStudent } = require("../services/studentService");
+const { deleteAStudent, joinAGroup } = require("../services/studentService");
 
 const getStudents = async(req, res) => {
     const students = await getAllStudents();
@@ -40,11 +40,16 @@ const deleteStudent = async(req, res) => {
     const student = await deleteAStudent(req.params.id);
     res.json(student);
 }
+const joinGroup = async(req, res) => {
+    const student = await joinAGroup(req.user.id, req.body.group_id);
+    res.json(student);
+}
 module.exports = {
     getStudents,
     getStudentById,
     getStudentByName,
     createStudent,
     editStudent,
-    deleteStudent
+    deleteStudent,
+    joinGroup
 };

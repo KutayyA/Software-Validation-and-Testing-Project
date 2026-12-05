@@ -65,11 +65,16 @@ const deleteAStudent =  async(student_id) => {
     const result = await pool.query("DELETE FROM student WHERE student_id = $1 RETURNING * ", [student_id]);
     return result.rows[0];
 }
+const joinAGroup = async(student_id, group_id) => {
+    const result = await pool.query("UPDATE student SET student_group_id = $1 WHERE student_id = $2", [group_id, student_id]);
+    return result.rows[0];
+}
 module.exports = {
     getAllStudents,
     getAStudentById,
     getAStudentByName,
     createAStudent,
     editAStudent,
-    deleteAStudent
+    deleteAStudent,
+    joinAGroup
 };
