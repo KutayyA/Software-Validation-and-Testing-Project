@@ -21,6 +21,8 @@ const content = document.querySelector("#viewContent");
 const title = document.querySelector("#pageTitle");
 let dashboardData;
 let currentView = role === "STUDENT" ? "tasks" : "groups";
+let activeTaskId;
+let activeTaskDetail;
 let notice = "";
 let noticeType = "success";
 
@@ -63,7 +65,7 @@ async function api(path, options = {}) {
     ...options,
     headers: {
       Authorization: `Bearer ${token}`,
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
       ...options.headers
     }
   });
@@ -84,8 +86,10 @@ function noticeMarkup() {
 function taskMarkup(task) {
   const status = String(task.task_status || "TO_DO").replaceAll("_", " ");
   return `<article class="list-card task-card">
-    <span class="task-check" aria-hidden="true"></span>
-    <div class="list-main"><h3>${escapeHtml(task.task_name)}</h3><p>${escapeHtml(task.task_description || "No description provided.")}</p></div>
+    <button class="task-open" type="button" data-action="open-task" data-id="${Number(task.task_id)}">
+      <span class="task-check" aria-hidden="true"></span>
+      <span class="list-main"><strong>${escapeHtml(task.task_name)}</strong><small>${escapeHtml(task.task_description || "No description provided.")}</small></span>
+    </button>
     <div class="list-meta"><span class="status-pill ${escapeHtml(String(task.task_status || "TO_DO").toLowerCase())}">${escapeHtml(status)}</span><small>Due ${formatDate(task.task_due_date)}</small></div>
   </article>`;
 }
@@ -134,6 +138,7 @@ function renderStudentGroup() {
 
 function renderAdvisorGroups() {
   const groups = dashboardData.groups || [];
+  const tasks = dashboardData.tasks || [];
   return `<div class="section-heading"><div><p class="section-kicker">TEAM MANAGEMENT</p><h2>Your groups</h2><p>Assign tasks to the groups you advise.</p></div><span class="count-badge">${groups.length} ${groups.length === 1 ? "group" : "groups"}</span></div>
     ${noticeMarkup()}
     ${groups.length ? `<div class="group-grid">${groups.map((group) => `<article class="group-card"><div class="group-card-top"><span class="group-symbol">◇</span><span class="member-count">${Number(group.member_count)} members</span></div><h3>${escapeHtml(group.group_name)}</h3><p>${escapeHtml(group.project_name || "No project assigned")}</p></article>`).join("")}</div>
@@ -143,7 +148,84 @@ function renderAdvisorGroups() {
         <div class="field"><label for="taskDueDate">Due date</label><input id="taskDueDate" name="due_date" type="date" /></div>
         <div class="field field-wide"><label for="taskDescription">Description</label><textarea id="taskDescription" name="description" rows="3" maxlength="300" placeholder="Add helpful details for the group"></textarea></div></div>
         <button class="button button-primary" type="submit">Assign task</button></form></div>`
-      : `<div class="empty-state"><span class="empty-icon">◇</span><h3>No groups assigned</h3><p>Groups assigned to you will appear here.</p></div>`}`;
+      : `<div class="empty-state"><span class="empty-icon">◇</span><h3>No groups assigned</h3><p>Groups assigned to you will appear here.</p></div>`}
+    <div class="subsection"><h3>Tasks you assigned</h3>
+      ${tasks.length ? `<div class="card-list">${tasks.map((task) => `<article class="list-card task-card">
+        <button class="task-open" type="button" data-action="open-task" data-id="${Number(task.task_id)}">
+          <span class="list-main"><strong>${escapeHtml(task.task_name)}</strong><small>${escapeHtml(task.group_name || "Individual task")} · ${Number(task.submission_count)} submissions</small></span>
+        </button>
+        <div class="list-meta"><span class="status-pill ${escapeHtml(String(task.task_status || "TO_DO").toLowerCase())}">${escapeHtml(String(task.task_status || "TO_DO").replaceAll("_", " "))}</span><small>Due ${formatDate(task.task_due_date)}</small></div>
+      </article>`).join("")}</div>` : `<div class="empty-inline">You have not assigned any tasks yet.</div>`}
+    </div>`;
+}
+
+function formatDateTime(value) {
+  if (!value) return "Date not available";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? escapeHtml(value) : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function renderSubmissionVersions(submissions) {
+  if (!submissions.length) {
+    return `<div class="empty-inline">No submissions yet.</div>`;
+  }
+  return `<div class="card-list">${submissions.map((submission) => {
+    const status = String(submission.submission_status || "PENDING");
+    const feedback = submission.feedback || [];
+    return `<article class="list-card submission-card">
+      <div class="list-main">
+        <h3>Version ${Number(submission.version_no)}</h3>
+        <p>${role === "ADVISOR" && submission.uploader_name ? `Submitted by ${escapeHtml(`${submission.uploader_name} ${submission.uploader_surname || ""}`.trim())} · ` : ""}${formatDateTime(submission.uploaded_at)}</p>
+        ${feedback.map((item) => `<div class="feedback-note"><strong>Revision feedback</strong><p>${escapeHtml(item.text)}</p><small>${formatDateTime(item.created_at)}</small></div>`).join("")}
+      </div>
+      <span class="status-pill ${escapeHtml(status.toLowerCase())}">${escapeHtml(status.replaceAll("_", " "))}</span>
+      <button class="button button-secondary button-small" type="button" data-action="download-submission" data-id="${Number(submission.submission_id)}">Download</button>
+    </article>`;
+  }).join("")}</div>`;
+}
+
+function renderTaskSubmissions() {
+  const detail = activeTaskDetail;
+  const task = detail?.task;
+  if (!task) {
+    return `${noticeMarkup()}<div class="loading">Loading task submissions…</div>`;
+  }
+
+  const submissions = detail.submissions || [];
+  const latest = submissions[0];
+  const canSubmit = role === "STUDENT" && (!latest || latest.submission_status === "REVISION_REQUESTED");
+  const revisionForm = role === "ADVISOR" && latest &&
+    latest.submission_status !== "REVISION_REQUESTED"
+    ? `<form class="form-card revision-form" id="revisionForm" data-submission-id="${Number(latest.submission_id)}">
+        <h3>Request a revision</h3>
+        <label for="revisionFeedback">What should be changed?</label>
+        <textarea id="revisionFeedback" name="feedback" rows="3" maxlength="2000" required placeholder="Explain what needs to be updated"></textarea>
+        <button class="button button-danger" type="submit">Request revision</button>
+      </form>`
+    : "";
+  const uploadForm = canSubmit
+    ? `<form class="form-card submission-form" id="uploadSubmissionForm">
+        <h3>${latest ? "Upload a revised submission" : "Submit your work"}</h3>
+        <label class="drop-zone" for="submissionFile" id="submissionDropZone">
+          <span class="drop-icon" aria-hidden="true">↑</span>
+          <strong>Drop a file here or choose a file</strong>
+          <small id="selectedFileName">One file per submission version</small>
+          <input id="submissionFile" name="file" type="file" required />
+        </label>
+        <button class="button button-primary" type="submit">Upload submission</button>
+      </form>`
+    : role === "STUDENT" && latest
+      ? `<div class="notice info">${latest.submission_status === "APPROVED" ? "Your latest submission is approved." : "Your submission is awaiting advisor review."}</div>`
+      : "";
+
+  return `<button class="button button-secondary back-button" type="button" data-action="back-to-tasks">← Back to ${role === "STUDENT" ? "tasks" : "groups"}</button>
+    ${noticeMarkup()}
+    <div class="section-heading task-detail-heading"><div><p class="section-kicker">${role === "STUDENT" ? "TASK SUBMISSION" : escapeHtml(task.group_name || "ASSIGNED TASK")}</p><h2>${escapeHtml(task.task_name)}</h2><p>${escapeHtml(task.task_description || "No description provided.")}</p></div>
+      <span class="status-pill ${escapeHtml(String(task.task_status || "TO_DO").toLowerCase())}">${escapeHtml(String(task.task_status || "TO_DO").replaceAll("_", " "))}</span>
+    </div>
+    ${uploadForm}
+    ${revisionForm}
+    <div class="subsection"><h3>Submission history</h3>${renderSubmissionVersions(submissions)}</div>`;
 }
 
 function renderAdvisorAppointments() {
@@ -168,12 +250,16 @@ function renderAdvisorAvailability() {
 }
 
 function render() {
-  title.textContent = titles[currentView];
+  title.textContent = currentView === "task-submission" && activeTaskDetail?.task
+    ? activeTaskDetail.task.task_name
+    : (titles[currentView] || "Task submissions");
   document.querySelectorAll(".nav-button").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === currentView);
   });
   if (!dashboardData) return;
-  content.innerHTML = role === "STUDENT"
+  content.innerHTML = currentView === "task-submission"
+    ? renderTaskSubmissions()
+    : role === "STUDENT"
     ? ({ tasks: renderStudentTasks, appointments: renderStudentAppointments, group: renderStudentGroup }[currentView]())
     : ({ groups: renderAdvisorGroups, appointments: renderAdvisorAppointments, availability: renderAdvisorAvailability }[currentView]());
 }
@@ -195,6 +281,40 @@ document.querySelectorAll(".nav-button").forEach((button) => {
   });
 });
 
+async function openTaskSubmissions(taskId) {
+  activeTaskId = Number(taskId);
+  activeTaskDetail = null;
+  currentView = "task-submission";
+  setNotice("");
+  render();
+  try {
+    activeTaskDetail = await api(`/dashboard/${role.toLowerCase()}/tasks/${activeTaskId}/submissions`);
+    render();
+  } catch (error) {
+    setNotice(error.message, "error");
+    render();
+  }
+}
+
+async function downloadSubmission(submissionId) {
+  const response = await fetch(`/dashboard/submissions/${submissionId}/file`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || "Unable to download this submission.");
+  }
+
+  const fileUrl = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = fileUrl;
+  link.download = `submission-${submissionId}`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
+}
+
 document.addEventListener("click", async (event) => {
   const actionButton = event.target.closest("[data-action]");
   if (!actionButton) return;
@@ -203,6 +323,29 @@ document.addEventListener("click", async (event) => {
   if (action === "logout") {
     localStorage.removeItem("projecthub_token");
     window.location.assign(loginPath);
+    return;
+  }
+
+  if (action === "open-task") {
+    actionButton.disabled = true;
+    await openTaskSubmissions(actionButton.dataset.id);
+    return;
+  }
+  if (action === "back-to-tasks") {
+    currentView = role === "STUDENT" ? "tasks" : "groups";
+    activeTaskDetail = null;
+    setNotice("");
+    render();
+    return;
+  }
+  if (action === "download-submission") {
+    actionButton.disabled = true;
+    try {
+      await downloadSubmission(actionButton.dataset.id);
+    } catch (error) {
+      setNotice(error.message, "error");
+      render();
+    }
     return;
   }
 
@@ -227,12 +370,30 @@ document.addEventListener("click", async (event) => {
 
 document.addEventListener("submit", async (event) => {
   const form = event.target;
-  if (!["joinGroupForm", "createTaskForm", "availabilityForm"].includes(form.id)) return;
+  if (!["joinGroupForm", "createTaskForm", "availabilityForm", "uploadSubmissionForm", "revisionForm"].includes(form.id)) return;
   event.preventDefault();
   const values = Object.fromEntries(new FormData(form).entries());
 
   try {
-    if (form.id === "joinGroupForm") {
+    if (form.id === "uploadSubmissionForm") {
+      const formData = new FormData(form);
+      await api(`/dashboard/student/tasks/${activeTaskId}/submissions`, { method: "POST", body: formData });
+      setNotice("Submission uploaded.");
+      await refreshDashboard();
+      activeTaskDetail = await api(`/dashboard/student/tasks/${activeTaskId}/submissions`);
+      render();
+      return;
+    } else if (form.id === "revisionForm") {
+      await api(`/dashboard/advisor/submissions/${form.dataset.submissionId}/revision`, {
+        method: "PATCH",
+        body: JSON.stringify({ feedback: values.feedback })
+      });
+      setNotice("Revision requested.");
+      await refreshDashboard();
+      activeTaskDetail = await api(`/dashboard/advisor/tasks/${activeTaskId}/submissions`);
+      render();
+      return;
+    } else if (form.id === "joinGroupForm") {
       await api("/dashboard/student/group", { method: "POST", body: JSON.stringify({ group_id: values.group_id }) });
       currentView = "group";
       setNotice("You joined the group.");
@@ -247,6 +408,38 @@ document.addEventListener("submit", async (event) => {
   } catch (error) {
     setNotice(error.message, "error");
     render();
+  }
+});
+
+content.addEventListener("change", (event) => {
+  if (event.target.id !== "submissionFile") return;
+  const file = event.target.files[0];
+  document.querySelector("#selectedFileName").textContent = file ? file.name : "One file per submission version";
+});
+
+content.addEventListener("dragover", (event) => {
+  const dropZone = event.target.closest("#submissionDropZone");
+  if (!dropZone) return;
+  event.preventDefault();
+  dropZone.classList.add("dragging");
+});
+
+content.addEventListener("dragleave", (event) => {
+  const dropZone = event.target.closest("#submissionDropZone");
+  if (dropZone && !dropZone.contains(event.relatedTarget)) {
+    dropZone.classList.remove("dragging");
+  }
+});
+
+content.addEventListener("drop", (event) => {
+  const dropZone = event.target.closest("#submissionDropZone");
+  if (!dropZone) return;
+  event.preventDefault();
+  dropZone.classList.remove("dragging");
+  const input = dropZone.querySelector("#submissionFile");
+  if (event.dataTransfer.files.length) {
+    input.files = event.dataTransfer.files;
+    document.querySelector("#selectedFileName").textContent = input.files[0].name;
   }
 });
 

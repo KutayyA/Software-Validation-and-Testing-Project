@@ -42,7 +42,7 @@ const loginUser = async(login_data) => {
              return token;
         }
 
-        throw new UserNotFoundError("User doesnt exist");
+        throw new UserNotFoundError("Wrong email or password");
         }catch (err){
             //if (err instanceof UserNotFoundError) {
                 console.error(err);

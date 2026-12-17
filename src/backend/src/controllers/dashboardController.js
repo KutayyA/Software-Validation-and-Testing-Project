@@ -1,4 +1,24 @@
 const pool = require("../db");
+const fs = require("fs");
+const path = require("path");
+const {
+    getStudentTask,
+    getAdvisorTask,
+    getTaskSubmissions,
+    createStudentSubmission,
+    requestSubmissionRevision,
+    getAccessibleSubmissionFile
+} = require("../services/dashboardSubmissionService");
+
+const removeUploadedFile = async (filePath) => {
+    try {
+        await fs.promises.unlink(filePath);
+    } catch (error) {
+        if (error.code !== "ENOENT") {
+            throw error;
+        }
+    }
+};
 
 const getStudentDashboard = async (req, res) => {
     const studentId = req.user.id;
@@ -194,7 +214,7 @@ const requestStudentMeeting = async (req, res) => {
 
 const getAdvisorDashboard = async (req, res) => {
     const advisorId = req.user.id;
-    const [profileResult, groupsResult, meetingsResult, availabilityResult] = await Promise.all([
+    const [profileResult, groupsResult, tasksResult, meetingsResult, availabilityResult] = await Promise.all([
         pool.query(
             `SELECT advisor_id, advisor_name, advisor_surname, advisor_mail
              FROM advisor WHERE advisor_id = $1`,
@@ -209,6 +229,19 @@ const getAdvisorDashboard = async (req, res) => {
              WHERE g.group_advisor = $1
              GROUP BY g.group_id, p.project_name
              ORDER BY g.group_name`,
+            [advisorId]
+        ),
+        pool.query(
+            `SELECT t.task_id, t.task_name, t.task_description, t.task_due_date, t.task_status,
+                    t.task_assigned_group_id, g.group_name,
+                    COUNT(DISTINCT sub.submission_id)::int AS submission_count,
+                    MAX(sub.uploaded_at) AS last_submission_at
+             FROM task t
+             LEFT JOIN project_group g ON g.group_id = t.task_assigned_group_id
+             LEFT JOIN submission sub ON sub.submission_task_id = t.task_id
+             WHERE g.group_advisor = $1 OR t.created_by = $1
+             GROUP BY t.task_id, g.group_name
+             ORDER BY t.task_due_date NULLS LAST, t.task_id`,
             [advisorId]
         ),
         pool.query(
@@ -237,8 +270,107 @@ const getAdvisorDashboard = async (req, res) => {
     res.json({
         profile: profileResult.rows[0],
         groups: groupsResult.rows,
+        tasks: tasksResult.rows,
         meetings: meetingsResult.rows,
         availability: availabilityResult.rows
+    });
+};
+
+const getStudentTaskSubmissions = async (req, res) => {
+    const taskId = Number(req.params.taskId);
+    if (!Number.isInteger(taskId) || taskId < 1) {
+        return res.status(400).json({ error: "Choose a valid task." });
+    }
+
+    const task = await getStudentTask(taskId, req.user.id);
+    if (!task) {
+        return res.status(404).json({ error: "That task is not assigned to you or your group." });
+    }
+    const submissions = await getTaskSubmissions(taskId);
+    res.json({ task, submissions });
+};
+
+const getAdvisorTaskSubmissions = async (req, res) => {
+    const taskId = Number(req.params.taskId);
+    if (!Number.isInteger(taskId) || taskId < 1) {
+        return res.status(400).json({ error: "Choose a valid task." });
+    }
+
+    const task = await getAdvisorTask(taskId, req.user.id);
+    if (!task) {
+        return res.status(404).json({ error: "That task is not assigned to one of your groups." });
+    }
+    const submissions = await getTaskSubmissions(taskId);
+    res.json({ task, submissions });
+};
+
+const uploadStudentTaskSubmission = async (req, res) => {
+    if (!req.file) {
+        return res.status(400).json({ error: "Choose a file to submit." });
+    }
+
+    const taskId = Number(req.params.taskId);
+    if (!Number.isInteger(taskId) || taskId < 1) {
+        await removeUploadedFile(req.file.path);
+        return res.status(400).json({ error: "Choose a valid task." });
+    }
+
+    try {
+        const submission = await createStudentSubmission(taskId, req.user.id, req.file.path);
+        if (!submission) {
+            await removeUploadedFile(req.file.path);
+            return res.status(404).json({ error: "That task is not assigned to you or your group." });
+        }
+        res.status(201).json(submission);
+    } catch (error) {
+        await removeUploadedFile(req.file.path);
+        throw error;
+    }
+};
+
+const requestAdvisorRevision = async (req, res) => {
+    const submissionId = Number(req.params.submissionId);
+    const feedbackText = typeof req.body.feedback === "string" ? req.body.feedback.trim() : "";
+    if (!Number.isInteger(submissionId) || submissionId < 1 ||
+        !feedbackText || feedbackText.length > 2000) {
+        return res.status(400).json({ error: "Add revision feedback of up to 2,000 characters." });
+    }
+
+    const submission = await requestSubmissionRevision(submissionId, req.user.id, feedbackText);
+    if (!submission) {
+        return res.status(409).json({ error: "Only the latest submission for one of your tasks can be sent for revision." });
+    }
+    res.json({ message: "Revision requested.", submission_id: submission.submission_id });
+};
+
+const downloadTaskSubmission = async (req, res, next) => {
+    const submissionId = Number(req.params.submissionId);
+    if (!Number.isInteger(submissionId) || submissionId < 1) {
+        return res.status(400).json({ error: "Choose a valid submission." });
+    }
+
+    const submission = await getAccessibleSubmissionFile(submissionId, req.user);
+    if (!submission) {
+        return res.status(404).json({ error: "That submission was not found or is not available to your account." });
+    }
+
+    const uploadsDirectory = path.resolve(__dirname, "../uploads");
+    const storedPath = path.isAbsolute(submission.file_path)
+        ? path.resolve(submission.file_path)
+        : path.resolve(__dirname, "../../", submission.file_path);
+    const relativePath = path.relative(uploadsDirectory, storedPath);
+    if (relativePath === ".." || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
+        return res.status(404).json({ error: "The submission file could not be found." });
+    }
+
+    res.download(storedPath, path.basename(storedPath), (error) => {
+        if (!error) {
+            return;
+        }
+        if (error.code === "ENOENT" && !res.headersSent) {
+            return res.status(404).json({ error: "The submission file could not be found." });
+        }
+        next(error);
     });
 };
 
@@ -316,5 +448,10 @@ module.exports = {
     getAdvisorDashboard,
     createAdvisorTask,
     updateAdvisorMeeting,
-    createAdvisorAvailability
+    createAdvisorAvailability,
+    getStudentTaskSubmissions,
+    getAdvisorTaskSubmissions,
+    uploadStudentTaskSubmission,
+    requestAdvisorRevision,
+    downloadTaskSubmission
 };
