@@ -21,11 +21,11 @@ const getAvailableTimeByAdvisor = async (req, res) => {
     res.json(availability);
 }
 const createAvailability = async (req, res) => {
-    const availability = createAnAvailability(req.body, req.params.advisor_id);
+    const availability = createAnAvailability(req.body, req.user.id);
     res.json(availability);
 }
 const editAvailability = async (req, res) => {
-    const availability = editAnAvailability(req.body, req.params.id, req.params.advisor_id);
+    const availability = editAnAvailability(req.body, req.params.id, req.user.id);
     res.json(availability);
 }
 const deleteAvailability = async (req, res) => {

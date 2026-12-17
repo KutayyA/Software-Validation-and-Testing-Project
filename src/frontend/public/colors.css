@@ -1,0 +1,24 @@
+:root {
+  --navy: #18233a;
+  --navy-deep: #111b2f;
+  --blue: #5069dd;
+  --blue-dark: #4059c8;
+  --text: #1b2538;
+  --muted: #68738a;
+  --line: #dfe4ec;
+  --surface: #f7f8fb;
+  --danger: #b42318;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  font-family: "DM Sans", Arial, sans-serif;
+  color: var(--text);
+  background: #fff;
+}
+
+button, input { font: inherit; }

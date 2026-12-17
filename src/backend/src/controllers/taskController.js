@@ -25,8 +25,7 @@ const getTaskByName = async(req, res) => {
     res.json(task);
 }
 const getTaskByStudent = async(req, res) => {
-    const id = req.query.student_id;
-    const task = await getStudentOfATask(id);
+    const task = await getStudentOfATask(req.user.id);
     res.json(task);
 }
 const getTaskByGroup = async(req, res) => {

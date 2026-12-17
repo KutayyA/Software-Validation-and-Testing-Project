@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Student workspace | ProjectHub</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/colors.css" />
+    <link rel="stylesheet" href="/dashboard.css" />
+  </head>
+  <body data-role="STUDENT">
+    <div class="workspace">
+      <aside class="sidebar">
+        <a class="brand" href="/student.html"><span class="brand-symbol">P</span><span>ProjectHub</span></a>
+        <div class="sidebar-label">STUDENT WORKSPACE</div>
+        <nav class="navigation" aria-label="Student workspace">
+          <button class="nav-button active" type="button" data-view="tasks"><span class="nav-icon">✓</span>Tasks</button>
+          <button class="nav-button" type="button" data-view="appointments"><span class="nav-icon">◷</span>Appointments</button>
+          <button class="nav-button" type="button" data-view="group"><span class="nav-icon">◇</span>Group</button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="user-chip"><span class="user-avatar" id="userAvatar">S</span><span><strong id="userName">Student</strong><small>Student account</small></span></div>
+          <button class="logout-button" type="button" data-action="logout">Sign out <span aria-hidden="true">↗</span></button>
+        </div>
+      </aside>
+      <main class="main-area">
+        <header class="topbar"><div><p class="top-kicker">STUDENT WORKSPACE</p><h1 id="pageTitle">My tasks</h1></div><div class="top-user" id="topGreeting">Welcome back</div></header>
+        <section class="content" id="viewContent" aria-live="polite"><div class="loading">Loading your workspace…</div></section>
+      </main>
+    </div>
+    <script src="/dashboard.js"></script>
+  </body>
+</html>
