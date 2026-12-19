@@ -36,12 +36,26 @@ const getGroupAdvisor = async(req, res) => {
     res.json(group);
 }
 const createGroup = async(req, res) => {
-    const group = await createAGroup(req.body);
-    res.json(group);
+    try {
+        const group = await createAGroup(req.body);
+        res.status(201).json(group);
+    } catch (err) {
+        if (err.statusCode) {
+            return res.status(err.statusCode).json({ error: err.message });
+        }
+        throw err;
+    }
 }
 const editGroup = async(req, res) => {
-    const group = await editAGroup(req.body, req.params.id);
-    res.json(group);
+    try {
+        const group = await editAGroup(req.body, req.params.id);
+        res.json(group);
+    } catch (err) {
+        if (err.statusCode) {
+            return res.status(err.statusCode).json({ error: err.message });
+        }
+        throw err;
+    }
 }
 const deleteGroup = async(req, res) => {
     const group = await deleteAGroup(req.params.id);

@@ -1,6 +1,14 @@
 const express = require("express");
 const pool = require("../db");
 
+class GroupCapacityFullError extends Error{
+    constructor(message = "Group has max amount of people!") {
+        super(message);
+        this.name = 'GroupCapacityFullError';
+        this.statusCode = 409;
+    }
+}
+
 const getAllStudents = async () => {
     const result = await pool.query("SELECT * FROM student");
     return result;
@@ -65,9 +73,33 @@ const deleteAStudent =  async(student_id) => {
     const result = await pool.query("DELETE FROM student WHERE student_id = $1 RETURNING * ", [student_id]);
     return result.rows[0];
 }
+
 const joinAGroup = async(student_id, group_id) => {
-    const result = await pool.query("UPDATE student SET student_group_id = $1 WHERE student_id = $2", [group_id, student_id]);
-    return result.rows[0];
+    const client = await pool.connect();
+    try {
+        await client.query("BEGIN");
+        await client.query("SELECT student_id FROM student WHERE student_id = $1 FOR UPDATE", [student_id]);
+        await client.query("SELECT group_id FROM project_group WHERE group_id = $1 FOR UPDATE", [group_id]);
+        const group = await client.query(
+            "SELECT COUNT(*) FROM student WHERE student_group_id = $1 AND student_id <> $2",
+            [group_id, student_id]
+        );
+        if (Number(group.rows[0].count) >= 2) {
+            throw new GroupCapacityFullError();
+        }
+
+        const result = await client.query(
+            "UPDATE student SET student_group_id = $1 WHERE student_id = $2 RETURNING *",
+            [group_id, student_id]
+        );
+        await client.query("COMMIT");
+        return result.rows[0];
+    } catch (err) {
+        await client.query("ROLLBACK");
+        throw err;
+    } finally {
+        client.release();
+    }
 }
 module.exports = {
     getAllStudents,

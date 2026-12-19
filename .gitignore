@@ -4,3 +4,4 @@ src/backend/node_modules
 src/backend/.env
 src/backend/package-lock.json
 src/backend/src/uploads
+src/backend/test

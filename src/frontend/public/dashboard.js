@@ -23,6 +23,9 @@ let dashboardData;
 let currentView = role === "STUDENT" ? "tasks" : "groups";
 let activeTaskId;
 let activeTaskDetail;
+let availableProjects = [];
+let projectsLoaded = false;
+let projectsLoading = false;
 let notice = "";
 let noticeType = "success";
 
@@ -31,7 +34,8 @@ const titles = {
   appointments: "Appointments",
   group: "My group",
   groups: "Groups & tasks",
-  availability: "Available times"
+  availability: "Available times",
+  projects: "Projects"
 };
 
 function escapeHtml(value) {
@@ -121,9 +125,17 @@ function renderStudentGroup() {
   const groups = dashboardData.groups || [];
 
   if (!group) {
-    return `<div class="section-heading"><div><p class="section-kicker">FIND YOUR TEAM</p><h2>Join a group</h2><p>Choose a project group to see shared tasks and request advisor appointments.</p></div></div>
+    return `<div class="section-heading"><div><p class="section-kicker">FIND YOUR TEAM</p><h2>Join or create a group</h2><p>Join an existing group or create one and get assigned an advisor.</p></div></div>
       ${noticeMarkup()}
-      ${groups.length ? `<form class="form-card" id="joinGroupForm"><label for="groupSelect">Available groups</label><div class="form-row"><select id="groupSelect" name="group_id" required><option value="">Select a group</option>${groups.map((item) => `<option value="${Number(item.group_id)}">${escapeHtml(item.group_name)}${item.project_name ? ` — ${escapeHtml(item.project_name)}` : ""}</option>`).join("")}</select><button class="button button-primary" type="submit">Join group</button></div></form>` : `<div class="empty-state"><span class="empty-icon">◇</span><h3>No groups available</h3><p>Ask your advisor to create a group before joining.</p></div>`}`;
+      <div class="subsection"><h3>Join an existing group</h3>
+        ${groups.length ? `<form class="form-card" id="joinGroupForm"><label for="groupSelect">Available groups</label><div class="form-row"><select id="groupSelect" name="group_id" required><option value="">Select a group</option>${groups.map((item) => `<option value="${Number(item.group_id)}">${escapeHtml(item.group_name)}${item.project_name ? ` — ${escapeHtml(item.project_name)}` : ""}</option>`).join("")}</select><button class="button button-primary" type="submit">Join group</button></div></form>` : `<div class="empty-inline">There are no groups to join yet. Create one below.</div>`}
+      </div>
+      <div class="subsection"><h3>Create a group</h3><form class="form-card" id="createGroupForm">
+        <div class="form-grid"><div class="field"><label for="newGroupName">Group name</label><input id="newGroupName" name="name" maxlength="60" placeholder="e.g. Team Alpha" required /></div>
+        <div class="field"><label for="newGroupProject">Project <span class="field-hint">(optional)</span></label><select id="newGroupProject" name="project_id" ${projectsLoading ? "disabled" : ""}><option value="">No project selected</option>${availableProjects.map((project) => `<option value="${Number(project.project_id)}">${escapeHtml(project.project_name)}</option>`).join("")}</select></div></div>
+        ${projectsLoading ? `<p class="form-hint">Loading projects…</p>` : !projectsLoaded ? `<p class="form-hint">Projects could not be loaded. You can still create a group without selecting one.</p>` : ""}
+        <button class="button button-primary" type="submit" ${projectsLoading ? "disabled" : ""}>Create group</button>
+      </form></div>`;
   }
 
   const members = dashboardData.groupMembers || [];
@@ -134,6 +146,16 @@ function renderStudentGroup() {
       <article class="detail-card"><span class="detail-label">Project</span><h3>${escapeHtml(profile.project_name || "Not assigned")}</h3><p>Current group project</p></article>
     </div>
     <div class="subsection"><h3>Group members</h3><div class="member-list">${members.map((member) => `<div class="member-row"><span class="member-avatar">${escapeHtml((member.student_name || "?").slice(0, 1).toUpperCase())}</span><span><strong>${escapeHtml(`${member.student_name} ${member.student_surname}`)}</strong><small>Student</small></span></div>`).join("") || `<div class="empty-inline">No other group members yet.</div>`}</div></div>`;
+}
+
+function renderProjects() {
+  return `<div class="section-heading"><div><p class="section-kicker">PROJECT CATALOG</p><h2>Projects</h2><p>Browse the projects available in ProjectHub.</p></div><span class="count-badge">${availableProjects.length} ${availableProjects.length === 1 ? "project" : "projects"}</span></div>
+    ${noticeMarkup()}
+    ${projectsLoading
+      ? `<div class="loading">Loading projects…</div>`
+      : availableProjects.length
+      ? `<div class="group-grid">${availableProjects.map((project) => `<article class="group-card"><div class="group-card-top"><span class="group-symbol">▤</span></div><h3>${escapeHtml(project.project_name)}</h3><p>${escapeHtml(project.project_description || "No description provided.")}</p></article>`).join("")}</div>`
+      : `<div class="empty-state"><span class="empty-icon">▤</span><h3>No projects available</h3><p>There are no projects to display right now.</p></div>`}`;
 }
 
 function renderAdvisorGroups() {
@@ -259,6 +281,8 @@ function render() {
   if (!dashboardData) return;
   content.innerHTML = currentView === "task-submission"
     ? renderTaskSubmissions()
+    : currentView === "projects"
+    ? renderProjects()
     : role === "STUDENT"
     ? ({ tasks: renderStudentTasks, appointments: renderStudentAppointments, group: renderStudentGroup }[currentView]())
     : ({ groups: renderAdvisorGroups, appointments: renderAdvisorAppointments, availability: renderAdvisorAvailability }[currentView]());
@@ -274,9 +298,24 @@ async function refreshDashboard() {
 }
 
 document.querySelectorAll(".nav-button").forEach((button) => {
-  button.addEventListener("click", () => {
+  button.addEventListener("click", async () => {
     currentView = button.dataset.view;
     setNotice("");
+    if ((currentView === "projects" || (role === "STUDENT" && currentView === "group")) && !projectsLoaded) {
+      projectsLoading = true;
+      setNotice("Loading projects…", "info");
+      render();
+      try {
+        const result = await api("/projects");
+        availableProjects = result.rows;
+        projectsLoaded = true;
+        if (currentView === "group") setNotice("");
+      } catch (error) {
+        if (currentView === "group" || currentView === "projects") setNotice(error.message, "error");
+      } finally {
+        projectsLoading = false;
+      }
+    }
     render();
   });
 });
@@ -370,7 +409,7 @@ document.addEventListener("click", async (event) => {
 
 document.addEventListener("submit", async (event) => {
   const form = event.target;
-  if (!["joinGroupForm", "createTaskForm", "availabilityForm", "uploadSubmissionForm", "revisionForm"].includes(form.id)) return;
+  if (!["joinGroupForm", "createGroupForm", "createTaskForm", "availabilityForm", "uploadSubmissionForm", "revisionForm"].includes(form.id)) return;
   event.preventDefault();
   const values = Object.fromEntries(new FormData(form).entries());
 
@@ -397,6 +436,24 @@ document.addEventListener("submit", async (event) => {
       await api("/dashboard/student/group", { method: "POST", body: JSON.stringify({ group_id: values.group_id }) });
       currentView = "group";
       setNotice("You joined the group.");
+    } else if (form.id === "createGroupForm") {
+      const group = await api("/groups", {
+        method: "POST",
+        body: JSON.stringify({ name: values.name, project: values.project_id || null })
+      });
+      try {
+        await api("/dashboard/student/group", {
+          method: "POST",
+          body: JSON.stringify({ group_id: group.group_id })
+        });
+      } catch (error) {
+        currentView = "group";
+        setNotice(`Group created, but you could not join it: ${error.message}`, "error");
+        await refreshDashboard();
+        return;
+      }
+      currentView = "group";
+      setNotice("Group created and you joined it.");
     } else if (form.id === "createTaskForm") {
       await api("/dashboard/advisor/tasks", { method: "POST", body: JSON.stringify(values) });
       setNotice("Task assigned to the group.");

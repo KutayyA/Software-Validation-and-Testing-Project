@@ -130,12 +130,21 @@ const joinStudentGroup = async (req, res) => {
         }
 
         const group = await client.query(
-            "SELECT group_id FROM project_group WHERE group_id = $1",
+            "SELECT group_id FROM project_group WHERE group_id = $1 FOR UPDATE",
             [groupId]
         );
         if (!group.rows[0]) {
             await client.query("ROLLBACK");
             return res.status(404).json({ error: "That group could not be found." });
+        }
+
+        const members = await client.query(
+            "SELECT COUNT(*) FROM student WHERE student_group_id = $1",
+            [groupId]
+        );
+        if (Number(members.rows[0].count) >= 2) {
+            await client.query("ROLLBACK");
+            return res.status(409).json({ error: "That group is full." });
         }
 
         await client.query(
