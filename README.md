@@ -16,6 +16,7 @@ run
 ```
 npm install cors dotenv ejs express jsonwebtoken multer nodemon pg
 ```
+inside src/backend
 
 ## Database
 - ProjectHub uses postgresql database server for its data
@@ -25,6 +26,8 @@ npm install cors dotenv ejs express jsonwebtoken multer nodemon pg
 ```
 npm run dev
 ```
+inside src/backend
+
 to start the app
 
 NOTE: you need to have a .env inside src/backend to be able to access the database, the shema for it is inside the database directory. the .env file must correspond to all the keys src/backend/src/db.js wants.
